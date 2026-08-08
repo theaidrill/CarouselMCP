@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  CarouselMCP - an MCP server (generate_skill_carousel) on AWS Lambda that turns a topic into a
+  finished Instagram carousel, rendered with sharp and uploaded to S3. Exposed over a Function
+  URL, no API Gateway - generation plus rendering can comfortably run past API Gateway's
+  30-second integration-timeout ceiling.
+
+Parameters:
+  GeminiApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: >
+      Google Gemini API key, used for content generation. Provide this, AnthropicApiKey, or
+      both - Gemini is tried first if both are set.
+  AnthropicApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Anthropic API key, used as the content-generation fallback (or primary, if GeminiApiKey is blank).
+  McpApiKey:
+    Type: String
+    NoEcho: true
+    Description: >
+      Shared secret every caller must send as the x-api-key header (or ?key= query param).
+      Invent any long random string - requests without a matching key are rejected with 401
+      before any model call or S3 write runs.
+  OutputBucketName:
+    Type: String
+    Description: Existing S3 bucket that generated carousel PNGs are uploaded to.
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    # Content generation plus image rendering for up to 6 slides - give this real headroom.
+    Timeout: 120
+    MemorySize: 256
+
+Resources:
+  CarouselFunction:
+    Type: AWS::Serverless::Function
+    # No BuildMethod needed - a plain package.json with no bundler triggers SAM's default
+    # nodejs_npm build (npm install), same as this function already ships. sharp's native binary
+    # is why `sam build` must be run with `--use-container` (see README) - that's a build-command
+    # flag, not something the template itself can enforce.
+    Properties:
+      CodeUri: .
+      Handler: index.handler
+      Environment:
+        Variables:
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          ANTHROPIC_API_KEY: !Ref AnthropicApiKey
+          MCP_API_KEY: !Ref McpApiKey
+          OUTPUT_BUCKET: !Ref OutputBucketName
+          FONTCONFIG_PATH: /var/task/fonts
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+                - s3:PutObjectAcl
+                - s3:DeleteObject
+              Resource: !Sub "arn:aws:s3:::${OutputBucketName}/*"
+      # AuthType NONE doesn't mean unprotected - it means AWS isn't checking IAM signatures.
+      # MCP_API_KEY, checked inside the handler on every request, is the actual gate.
+      FunctionUrlConfig:
+        AuthType: NONE
+
+Outputs:
+  McpEndpoint:
+    Description: MCP server endpoint - POST JSON-RPC requests here (x-api-key header required)
+    Value: !GetAtt CarouselFunctionUrl.FunctionUrl

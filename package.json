@@ -1,0 +1,14 @@
+{
+  "name": "carousel-mcp",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Instagram carousel generator exposed as an MCP server (JSON-RPC 2.0 over HTTP) on AWS Lambda. Writes generated slides to S3.",
+  "main": "index.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "sharp": "^0.33.5",
+    "zod": "^3.24.1"
+  }
+}
